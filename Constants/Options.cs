@@ -47,6 +47,16 @@ namespace WandSyncFile.Constants
         public static string SERVER_USERNAME_16 = @"hrm";
         public static string SERVER_PASSWORD_16 = "wand@hrm1";
 
+        // Server 172.16.0.18
+        public static string SERVER_FILE_18 = @"172.16.0.18";
+        public static string SERVER_USERNAME_18 = @"hrm";
+        public static string SERVER_PASSWORD_18 = "wand@hrm1";
+
+        // Server 172.16.0.19
+        public static string SERVER_FILE_19 = @"172.16.0.19";
+        public static string SERVER_USERNAME_19 = @"hrm";
+        public static string SERVER_PASSWORD_19 = "wand@hrm1";
+
         public static string PROJECT_PATH_FILE_NAME = "Path";
         public static string PROJECT_FILE_NAME = "Name";
         public static string PROJECT_LOG_NAME = "Log";

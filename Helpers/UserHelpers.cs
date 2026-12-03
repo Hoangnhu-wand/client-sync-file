@@ -14,6 +14,8 @@ namespace WandSyncFile.Helpers
             var isFolder09 = path.Contains(Options.SERVER_FILE_09);
             var isFolder15 = path.Contains(Options.SERVER_FILE_15);
             var isFolder16 = path.Contains(Options.SERVER_FILE_16);
+            var isFolder18 = path.Contains(Options.SERVER_FILE_18);
+            var isFolder19 = path.Contains(Options.SERVER_FILE_19);
 
             ServerImpersonate cls = new ServerImpersonate();
 
@@ -42,15 +44,23 @@ namespace WandSyncFile.Helpers
             else if (isFolder15)
             {
                 token = cls.ImpersonateUser(Options.SERVER_USERNAME_15, Options.SERVER_FILE_15, Options.SERVER_PASSWORD_15);
-            }   
+            }
             else if (isFolder16)
             {
                 token = cls.ImpersonateUser(Options.SERVER_USERNAME_16, Options.SERVER_FILE_16, Options.SERVER_PASSWORD_16);
             }
-  /*          else
+            else if (isFolder18)
             {
-                token = cls.ImpersonateUser(Options.SERVER_USERNAME_07, Options.SERVER_FILE_07, Options.SERVER_PASSWORD_07);
-            }*/
+                token = cls.ImpersonateUser(Options.SERVER_USERNAME_18, Options.SERVER_FILE_18, Options.SERVER_PASSWORD_18);
+            }
+            else if (isFolder19)
+            {
+                token = cls.ImpersonateUser(Options.SERVER_USERNAME_19, Options.SERVER_FILE_19, Options.SERVER_PASSWORD_19);
+            }
+            /*          else
+                      {
+                          token = cls.ImpersonateUser(Options.SERVER_USERNAME_07, Options.SERVER_FILE_07, Options.SERVER_PASSWORD_07);
+                      }*/
 
             return token;
         }

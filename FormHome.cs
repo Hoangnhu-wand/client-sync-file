@@ -42,7 +42,8 @@ namespace WandSyncFile
             IntPtr token08 = UserHelpers.GetToken(Options.SERVER_FILE_08);
             IntPtr token09 = UserHelpers.GetToken(Options.SERVER_FILE_09);
             IntPtr token16 = UserHelpers.GetToken(Options.SERVER_FILE_16);
-            bool isConnected = FileHelpers.IsVpnConnected();
+            IntPtr token18 = UserHelpers.GetToken(Options.SERVER_FILE_18);
+            IntPtr token19 = UserHelpers.GetToken(Options.SERVER_FILE_19);
             using (WindowsImpersonationContext impersonatedUser = WindowsIdentity.Impersonate(token))
             {
                 using (WindowsImpersonationContext impersonatedUser08 = WindowsIdentity.Impersonate(token08))
@@ -51,21 +52,24 @@ namespace WandSyncFile
                     {
                         using (WindowsImpersonationContext impersonatedUser16 = WindowsIdentity.Impersonate(token16))
                         {
-                            InitializeComponent();
-                            setupAutoRun();
-
-                            displayFolder = new DisplayFolder();
-                            projectService = new ProjectService();
-                            cancellationToken = new CancellationToken();
-                            cancellationTokenRemoveProject = new CancellationToken();
-
-                            HandleHubConnection();
-                            DisplayAccountProfile();
-                            if (!isConnected)
+                            using (WindowsImpersonationContext impersonatedUser18 = WindowsIdentity.Impersonate(token18))
                             {
-                                ReadFileChange(cancellationToken);
+                                using (WindowsImpersonationContext impersonatedUser19 = WindowsIdentity.Impersonate(token19))
+                                {
+                                    InitializeComponent();
+                                    setupAutoRun();
+
+                                    displayFolder = new DisplayFolder();
+                                    projectService = new ProjectService();
+                                    cancellationToken = new CancellationToken();
+                                    cancellationTokenRemoveProject = new CancellationToken();
+
+                                    HandleHubConnection();
+                                    DisplayAccountProfile();
+                                    ReadFileChange(cancellationToken);
+                                    RemoveCompletedProject(cancellationTokenRemoveProject);
+                                }
                             }
-                            RemoveCompletedProject(cancellationTokenRemoveProject);
                         }
 
                     }
@@ -277,7 +281,18 @@ namespace WandSyncFile
 
                 while (!cancellationToken.IsCancellationRequested)
                 {
-                    ReadAllFileChange();
+                    // Lỗi ở 1 vòng KHÔNG được làm chết vòng lặp (exception thoát ra ngoài => task chết im lặng, không bao giờ sync lại)
+                    try
+                    {
+                        // Tự sync cả khi đang kết nối VPN (đã bỏ check VPN)
+                        ReadAllFileChange();
+                    }
+                    catch (Exception e)
+                    {
+                        FileHelpers.WriteLog(DateTime.Now.ToString() + " [ReadFileChange] " + e);
+                        ShowLog(() => addItem(DateTime.Now, "Auto Sync Error", null, e.Message, 2));
+                    }
+
                     await Task.Delay(TimeSpan.FromSeconds(Options.TIME_SPAN_READ_FILE_CHANGE), cancellationToken);
                 }
             });
@@ -443,10 +458,7 @@ namespace WandSyncFile
                 FileHelpers.WriteHiddenFile(Path.Combine(localProjectDir, Options.PROJECT_PATH_FILE_NAME), serverPath);
                 Debug.WriteLine("[RefreshProjectPath] " + projectName + ": " + currentPath + " => " + serverPath);
 
-                Invoke((Action)(() =>
-                {
-                    addItem(DateTime.Now, "Update project path", null, projectName, 1);
-                }));
+                ShowLog(() => addItem(DateTime.Now, "Update project path", null, projectName, 1));
 
                 return serverPath;
             }
@@ -479,57 +491,71 @@ namespace WandSyncFile
             {
                 DirectoryInfo info = new DirectoryInfo(projectLocalPath);
                 var directories = info.GetDirectories().OrderBy(p => p.LastWriteTime).ToArray();
+                ShowLog(() => addItem(DateTime.Now, "Auto Sync", null, "Kiểm tra " + directories.Length + " thư mục dự án", 0));
+
                 foreach (var projectDir in directories)
                 {
-                    DirectoryInfo projectDirInfo = new DirectoryInfo(projectDir.FullName);
-                    var logPath = projectDirInfo.GetFiles().Where(p => p.Name == Options.PROJECT_PATH_FILE_NAME).FirstOrDefault();
-                    var logProjectName = projectDirInfo.GetFiles().Where(p => p.Name == Options.PROJECT_FILE_NAME).FirstOrDefault();
-
-                    if (logPath == null || logProjectName == null)
-                    {
-                        continue;
-                    }
-
-                    var projectPath = File.ReadLines(logPath.FullName).FirstOrDefault();
-                    var projectName = File.ReadLines(logProjectName.FullName).FirstOrDefault();
-
-                    // Path trên hệ thống có thể đã bị đổi => lấy path mới nhất, ghi đè file Path
-                    projectPath = RefreshProjectPath(projectDir.FullName, projectName, projectPath);
-
+                    // Lỗi ở 1 dự án (thư mục vừa bị xoá, file Path/Name bị khoá...) không được làm dừng các dự án còn lại
+                    string projectName = projectDir.Name;
                     try
                     {
-                        SyncDo(projectName, projectPath);
+                        DirectoryInfo projectDirInfo = new DirectoryInfo(projectDir.FullName);
+                        if (!projectDirInfo.Exists)
+                        {
+                            continue;
+                        }
+
+                        var logPath = projectDirInfo.GetFiles().Where(p => p.Name == Options.PROJECT_PATH_FILE_NAME).FirstOrDefault();
+                        var logProjectName = projectDirInfo.GetFiles().Where(p => p.Name == Options.PROJECT_FILE_NAME).FirstOrDefault();
+
+                        if (logPath == null || logProjectName == null)
+                        {
+                            continue;
+                        }
+
+                        var projectPath = File.ReadLines(logPath.FullName).FirstOrDefault();
+                        projectName = File.ReadLines(logProjectName.FullName).FirstOrDefault();
+
+                        if (string.IsNullOrEmpty(projectName) || string.IsNullOrEmpty(projectPath))
+                        {
+                            continue;
+                        }
+
+                        // Path trên hệ thống có thể đã bị đổi => lấy path mới nhất, ghi đè file Path
+                        projectPath = RefreshProjectPath(projectDir.FullName, projectName, projectPath);
+
+                        try
+                        {
+                            SyncDo(projectName, projectPath);
+                        }
+                        catch (Exception err)
+                        {
+                            ShowLog(() => addItem(DateTime.Now, "Error Sync Do_", projectName, err.Message, 2));
+                        }
+
+                        try
+                        {
+                            SyncDone(projectName, projectPath);
+                        }
+                        catch (Exception err)
+                        {
+                            ShowLog(() => addItem(DateTime.Now, "Error Sync Done_", projectName, err.Message, 2));
+                        }
+
+                        try
+                        {
+                            SyncFix(projectName, projectPath);
+                        }
+                        catch (Exception err)
+                        {
+                            ShowLog(() => addItem(DateTime.Now, "Error Sync Fix_", projectName, err.Message, 2));
+                        }
                     }
                     catch (Exception err)
                     {
-                        Invoke((Action)(async () =>
-                        {
-                            addItem(DateTime.Now, "Error Sync Do_", projectName, err.Message, 2);
-                        }));
-                    }
-
-                    try
-                    {
-                        SyncDone(projectName, projectPath);
-                    }
-                    catch (Exception err)
-                    {
-                        Invoke((Action)(async () =>
-                        {
-                            addItem(DateTime.Now, "Error Sync Done_", projectName, err.Message, 2);
-                        }));
-                    }
-
-                    try
-                    {
-                        SyncFix(projectName, projectPath);
-                    }
-                    catch (Exception err)
-                    {
-                        Invoke((Action)(async () =>
-                        {
-                            addItem(DateTime.Now, "Error Sync Fix_", projectName, err.Message, 2);
-                        }));
+                        var name = projectName;
+                        FileHelpers.WriteLog(DateTime.Now.ToString() + " [ReadAllFileChange] " + projectDir.FullName + " - " + err.Message);
+                        ShowLog(() => addItem(DateTime.Now, "Error Sync", name, err.Message, 2));
                     }
                 }
             }
@@ -537,10 +563,7 @@ namespace WandSyncFile
             {
                 var errMessage = DateTime.Now.ToString() + "---" + e.Message + " ---- ";
                 FileHelpers.WriteLog(errMessage);
-                Invoke((Action)(async () =>
-                {
-                    addItem(DateTime.Now, "Error", null, "System not working", 2);
-                }));
+                ShowLog(() => addItem(DateTime.Now, "Error", null, "System not working", 2));
             }
         }
 
